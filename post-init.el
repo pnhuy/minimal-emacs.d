@@ -38,8 +38,7 @@
 
 
 (use-package cookiecutter
-  :ensure nil
-  :bind ("C-c p c" . cookiecutter-create-project))
+  :ensure nil)
 
 (use-package opengl-project
   :ensure nil
@@ -1382,6 +1381,66 @@ after it, so remove the suggestion's own leading whitespace."
                       :background 'unspecified
                       :inherit 'unspecified )
   (setq keycast-mode-line-insert-after 'mode-line-end-spaces))
+
+(use-package persp-mode
+  :ensure t
+  :init
+  (setq persp-auto-save-fname "persp-auto-save" ;; in ~/.emacs.d/persp-confs/
+        persp-auto-save-num-of-backups 5
+        persp-switch-to-added-buffer nil   ;; don't jump to a buffer just added
+        persp-autokill-buffer-on-remove 'kill-weak) ;; kill only if in no other persp
+  :config
+  ;; Defer each perspective's file buffers (and any TRAMP/rdev connections)
+  ;; until the perspective is activated.
+  (require 'persp-lazy)
+  (persp-mode 1)
+  (setf (persp-hidden persp-nil-persp) t)   ;; hide the implicit "none" perspective
+
+  (persp-set-keymap-prefix (kbd "C-c x"))
+  (define-key persp-key-map (kbd "s") #'persp-switch)      ;; switch or create
+  (define-key persp-key-map (kbd "n") #'persp-next)
+  (define-key persp-key-map (kbd "p") #'persp-prev)
+  (define-key persp-key-map (kbd "r") #'persp-rename)
+  (define-key persp-key-map (kbd "c") #'persp-kill)
+  (define-key persp-key-map (kbd "a") #'persp-add-buffer)  ;; share a buffer into current persp
+  (define-key persp-key-map (kbd "k") #'persp-remove-buffer)
+
+  (defun my/persp--foreign-buffer-p (buffer persp)
+    "Non-nil when BUFFER belongs to another perspective but not to PERSP."
+    (and (buffer-live-p buffer)
+         (not (persp-contain-buffer-p buffer persp))
+         (persp-other-persps-with-buffer-except-nil buffer persp)))
+
+  (defun my/persp-banish-foreign-buffers (_type frame-or-window persp)
+    "After a switch, show only PERSP's buffers in the windows of its frame."
+    (when (and (persp-p persp) (not (persp-nil-p persp)))
+      (let* ((frame (if (windowp frame-or-window)
+                        (window-frame frame-or-window)
+                      frame-or-window))
+             (windows (if (windowp frame-or-window)
+                          (list frame-or-window)
+                        (window-list frame 'nomini)))
+             (own (persp-buffers persp)))
+        (dolist (win windows)
+          (when (window-live-p win)
+            (let ((cur (window-buffer win)))
+              (when (my/persp--foreign-buffer-p cur persp)
+                (set-window-buffer
+                 win (or (cl-find-if (lambda (b) (get-buffer-window b frame)) own)
+                         (car own)
+                         (other-buffer cur)))))
+            (when (fboundp 'set-window-prev-buffers)
+              (set-window-prev-buffers
+               win (cl-remove-if (lambda (e)
+                                   (my/persp--foreign-buffer-p (car e) persp))
+                                 (window-prev-buffers win))))
+            (when (fboundp 'set-window-next-buffers)
+              (set-window-next-buffers
+               win (cl-remove-if (lambda (b)
+                                   (my/persp--foreign-buffer-p b persp))
+                                 (window-next-buffers win)))))))))
+
+  (add-hook 'persp-activated-functions #'my/persp-banish-foreign-buffers))
 
 (provide 'post-init)
 

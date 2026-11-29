@@ -27,13 +27,13 @@
   :config
   (require 'org-latex-preview nil t)
   (when (boundp 'org-latex-preview-preamble)
-  (setq org-latex-preview-preamble
-        (concat
-         (replace-regexp-in-string
-          "\\\\documentclass{article}"
-          "\\documentclass[fleqn]{article}"
-          org-latex-preview-preamble
-          t t)
+    (setq org-latex-preview-preamble
+          (concat
+           (replace-regexp-in-string
+            "\\\\documentclass{article}"
+            "\\documentclass[fleqn]{article}"
+            org-latex-preview-preamble
+            t t)
            "\n\\setlength{\\mathindent}{0pt}\n"))))
 
 
@@ -68,7 +68,7 @@
 ;; User face settings also survive theme changes.
 (custom-theme-set-faces
  'user
- '(eglot-diagnostic-tag-deprecated-face
+ '(glot-diagnostic-tag-deprecated-face
    ((t (:inherit shadow :strike-through nil)))))
 
 ;; macOS: Command is Meta, Option is Super.
@@ -269,6 +269,11 @@
   :ensure t
   :hook
   (prog-mode . yas-minor-mode)
+  ;; Snippets are a fallback CAPF in the Corfu popup; use this key to expand
+  ;; one on demand (TAB is `corfu-insert' while the popup is up).
+  :bind
+  (:map yas-minor-mode-map
+        ("C-c y" . yas-expand))
   :custom
   (yas-snippet-dirs
    (list (expand-file-name "snippets" user-emacs-directory)))
@@ -368,8 +373,9 @@
   ;; Show completion automatically.
   (corfu-auto t)
 
-  ;; Brief pause before requesting candidates.
-  (corfu-auto-delay 0.1)
+  ;; Brief pause before requesting candidates; reduces the number of LSP
+  ;; queries while typing continuously.
+  (corfu-auto-delay 0.15)
 
   ;; Start after two characters.
   (corfu-auto-prefix 2)
@@ -389,6 +395,10 @@
   ;; Keep candidate previews from changing the displayed text at point.
   ;; TAB still inserts the selected candidate explicitly.
   (corfu-preview-current nil)
+
+  ;; Quit on no match, except right after `corfu-separator' (SPC); lets
+  ;; multi-component (orderless) input survive a space.
+  (corfu-quit-no-match 'separator)
 
   ;; Exclusion
   (global-corfu-modes '((not shell-mode)
@@ -418,27 +428,10 @@
   ;; Completion hooks below need Cape even before Corfu is loaded.
   :demand t)
 
-
-;;; ----------------------------------------------------------------------
-;;; Normal programming-mode completion
-;;;
-;;; For non-Eglot buffers:
-;;;
-;;;   Yasnippet
-;;;   + dabbrev
-;;;
-;;; are combined into ONE Corfu popup.
-;;;
-;;; File completion stays separate because file CAPFs commonly use
-;;; different completion boundaries.
-;;; ----------------------------------------------------------------------
-
 (defun my/prog-capf-setup ()
-  "Configure completion sources for normal programming buffers."
-  ;; Append rather than replace, so the major mode's own CAPF
-  ;; (e.g. `elisp-completion-at-point') keeps priority.
-  (add-hook 'completion-at-point-functions
-            (cape-capf-super #'yasnippet-capf #'cape-dabbrev) 50 t)
+  "Add fallback completion sources to programming buffers."
+  (add-hook 'completion-at-point-functions #'yasnippet-capf 40 t)
+  (add-hook 'completion-at-point-functions #'cape-dabbrev 50 t)
   (add-hook 'completion-at-point-functions #'cape-file 60 t))
 
 (add-hook 'prog-mode-hook #'my/prog-capf-setup)
@@ -517,64 +510,26 @@ Function contacts (e.g. `eglot-alternatives') are assumed available."
 
 ;;; ----------------------------------------------------------------------
 ;;; Eglot + Corfu completion
-;;;
-;;; In Eglot buffers Corfu gets one combined table of Eglot/LSP and
-;;; Yasnippet candidates.  The `my/prog-capf-setup' sources (snippets +
-;;; dabbrev, then cape-file) stay behind it as fallbacks.
 ;;; ----------------------------------------------------------------------
 
-(defvar-local my/eglot-capf nil
-  "Combined Eglot CAPF installed in the current buffer.")
-
-(defun my/eglot-sort-completions (candidates)
-  "Prefer case-matching prefixes and shorter names in CANDIDATES.
-Keep the server's order for fuzzy matches and equally ranked names."
-  (let* ((bounds (bounds-of-thing-at-point 'symbol))
-         (prefix (if bounds
-                     (buffer-substring-no-properties (car bounds) (point))
-                   ""))
-         (ranked
-          (mapcar
-           (lambda (candidate)
-             ;; LSP labels can include a bullet and a full signature.  Rank
-             ;; the actual symbol name rather than that display text.
-             (let* ((item (get-text-property 0 'eglot--lsp-item candidate))
-                    (name (or (plist-get item :filterText)
-                              (car (split-string
-                                    (string-trim-left candidate "[ •]+") "("))
-                              candidate))
-                    (rank (cond ((string-prefix-p prefix name) 0)
-                                ((string-prefix-p prefix name t) 1)
-                                (t 2))))
-               (list candidate rank (length name))))
-           candidates)))
-    (mapcar #'car
-            (cl-stable-sort
-             ranked
-             (lambda (a b)
-               (or (< (nth 1 a) (nth 1 b))
-                   (and (= (nth 1 a) (nth 1 b))
-                        (< (nth 1 a) 2)
-                        (< (nth 2 a) (nth 2 b)))))))))
+(defun my/eglot-capf-non-exclusive ()
+  "Like `eglot-completion-at-point' but marks the result `:exclusive no'.
+When the server yields zero candidates, Corfu's capf wrapper returns nil
+and the next entry in `completion-at-point-functions' is tried.
+Returns nil on any error (e.g. server disconnected) so fallbacks fire."
+  (condition-case nil
+      (when-let* ((result (eglot-completion-at-point)))
+        (let ((beg (nth 0 result))
+              (end (nth 1 result))
+              (table (nth 2 result))
+              (plist (nthcdr 3 result)))
+          `(,beg ,end ,table :exclusive no ,@plist)))
+    (error nil)))
 
 (defun my/eglot-capf-setup ()
-  "Put Eglot and snippets into one Corfu list; undo when Eglot stops."
-  (when my/eglot-capf
-    (remove-hook 'completion-at-point-functions my/eglot-capf t)
-    (setq my/eglot-capf nil))
-  (when (eglot-managed-p)
-    (setq my/eglot-capf
-          ;; Corfu reuses the table while typing, but language servers may
-          ;; return only a limited list for an early prefix (e.g. "GL").
-          ;; Refresh the whole merged CAPF when the input changes, so the
-          ;; Eglot table and snippet metadata both describe the current text.
-          (cape-capf-sort
-           (cape-capf-buster
-            (cape-capf-super #'eglot-completion-at-point #'yasnippet-capf))
-           #'my/eglot-sort-completions))
-    ;; Replace Eglot's own plain CAPF with the combined one.
-    (remove-hook 'completion-at-point-functions #'eglot-completion-at-point t)
-    (add-hook 'completion-at-point-functions my/eglot-capf -10 t)))
+  "Replace Eglot's CAPF with the non-exclusive wrapper in this buffer."
+  (remove-hook 'completion-at-point-functions #'eglot-completion-at-point t)
+  (add-hook 'completion-at-point-functions #'my/eglot-capf-non-exclusive -10 t))
 
 (add-hook 'eglot-managed-mode-hook #'my/eglot-capf-setup)
 (add-hook 'eglot-managed-mode-hook #'flymake-start) ;; show the error when start
@@ -1096,9 +1051,9 @@ lines up again."
 
 (use-package diff-hl
   :ensure t
-  :init
-  (global-diff-hl-mode 1)
+  :defer 1
   :config
+  (global-diff-hl-mode 1)
   (diff-hl-flydiff-mode 1))
 
 
@@ -1314,7 +1269,11 @@ lines up again."
 ;; plain commands (npm/npx, node-terminal) through compile.
 (use-package vscode-launch
   :ensure nil
-  :commands (vscode-launch vscode-launch-dape vscode-launch-install-js-debug vscode-launch-install-debugpy vscode-launch-rerun vscode-launch-open-file)
+  :commands (
+    vscode-launch vscode-launch-dape vscode-launch-install-js-debug
+    vscode-launch-install-debugpy vscode-launch-rerun
+    vscode-launch-open-file
+  )
   :bind
   (("C-c d l" . vscode-launch)
    ("C-c d r" . vscode-launch-rerun)

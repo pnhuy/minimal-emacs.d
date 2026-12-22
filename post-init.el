@@ -230,7 +230,8 @@
                 completion-list-mode-hook
                 compilation-mode-hook
                 org-mode-hook
-                pdf-view-mode-hook))
+                org-timegrid-mode-hook
+                emureader-mode-hook))
   (add-hook hook #'my/disable-line-numbers))
 
 ;;; ----------------------------------------------------------------------
@@ -1176,25 +1177,19 @@ lines up again."
 (use-package nerd-icons-dired
   :ensure t
   :if (display-graphic-p)
-  :hook (dired-mode . nerd-icons-dired-mode))
+  :commands nerd-icons-dired-mode
+  :hook (dired-mode . my/nerd-icons-dired-enable)
+  :init
+  (defun my/nerd-icons-dired-enable ()
+    "Enable Dired icons unless they would trigger per-entry rdev requests."
+    (unless (string-prefix-p "/rdev" default-directory)
+      (nerd-icons-dired-mode 1))))
 
-(use-package pdf-tools
+(use-package emureader
   :ensure t
   ;; Leave PDF handling to Emacs's built-in modes in terminal sessions.
   :if (display-graphic-p)
-  :demand t
-  :config
-  ;; ;; Disable loading org because of fork version stopping init
-  ;; ;; Newer Org versions define the annotation LaTeX header in this module.
-  ;; (require 'org)
-  ;; (unless (boundp 'org-format-latex-header)
-  ;;   (require 'org-latex-preview))
-  (pdf-tools-install :no-query)
-
-  (setq-default pdf-view-display-size 'fit-page
-                pdf-view-continuous t)
-
-  (add-to-list 'auto-mode-alist '("\\.pdf\\'" . pdf-view-mode)))
+  :mode ("\\.pdf\\'" . emureader-mode))
 
 ;; `minions' folds all minor modes into one mode-line menu (no diminish needed).
 (use-package minions
@@ -1381,6 +1376,12 @@ after it, so remove the suggestion's own leading whitespace."
                       :background 'unspecified
                       :inherit 'unspecified )
   (setq keycast-mode-line-insert-after 'mode-line-end-spaces))
+
+(use-package hydra :ensure t :defer t)
+
+(use-package org-timegrid
+  :ensure t
+  :commands (org-timegrid-week))
 
 (provide 'post-init)
 

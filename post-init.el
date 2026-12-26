@@ -213,26 +213,19 @@
 ;;; ----------------------------------------------------------------------
 ;;; Line numbers
 ;;; ----------------------------------------------------------------------
+(display-line-numbers-mode -1)
 (setq-default display-line-numbers-width nil   ; auto-size to the buffer
               display-line-numbers-widen nil)  ; numbers follow narrowing
-(global-display-line-numbers-mode 1)
-(defun my/disable-line-numbers ()
-  "Turn off line numbers in the current buffer."
-  (display-line-numbers-mode -1))
-(dolist (hook '(dired-mode-hook
-                dired-sidebar-mode-hook
-                image-mode-hook
-                term-mode-hook
-                shell-mode-hook
-                eshell-mode-hook
-                vterm-mode-hook
-                help-mode-hook
-                completion-list-mode-hook
-                compilation-mode-hook
-                org-mode-hook
-                org-timegrid-mode-hook
-                emureader-mode-hook))
-  (add-hook hook #'my/disable-line-numbers))
+(defun my/enable-line-numbers ()
+  "Turn on line numbers in the current buffer."
+  (display-line-numbers-mode 1))
+(add-hook 'prog-mode-hook #'my/enable-line-numbers)
+
+;; Make line numbers smaller than the default font.
+(custom-theme-set-faces
+ 'user
+ '(line-number ((t (:height 0.8))))
+ '(line-number-current-line ((t (:height 0.8 :weight bold)))))
 
 ;;; ----------------------------------------------------------------------
 ;;; Undo (undo-fu + persistent session history)

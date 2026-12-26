@@ -211,6 +211,34 @@
    ("C-<next>"  . tab-line-switch-to-next-tab)))
 
 ;;; ----------------------------------------------------------------------
+;;; Killing a buffer also closes its split
+;;; ----------------------------------------------------------------------
+(defun my/kill-buffer-and-close-split ()
+  "Run `kill-buffer'; if this window's buffer was killed, close the split.
+Skips closing when another buffer was killed, when the buffer is still
+shown elsewhere, when the window is dedicated or not deletable, or when
+it is the last window in the frame."
+  (interactive)
+  (let* ((window (selected-window))
+         (frame (window-frame window))
+         (buffer (window-buffer window))
+         (other-windows-showing-buffer
+          (cl-some (lambda (w)
+                     (and (not (eq w window))
+                          (eq (window-buffer w) buffer)))
+                   (window-list frame 'no-minibuf))))
+    (call-interactively #'kill-buffer)
+    (when (and (not (buffer-live-p buffer))
+               (not other-windows-showing-buffer)
+               (window-live-p window)
+               (not (window-dedicated-p window))
+               (eq (window-deletable-p window) t)
+               (> (length (window-list frame 'no-minibuf)) 1))
+      (delete-window window))))
+
+(global-set-key [remap kill-buffer] #'my/kill-buffer-and-close-split)
+
+;;; ----------------------------------------------------------------------
 ;;; Line numbers
 ;;; ----------------------------------------------------------------------
 (display-line-numbers-mode -1)

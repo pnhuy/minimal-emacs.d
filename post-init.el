@@ -333,6 +333,21 @@ it is the last window in the frame."
   (vertico-mode 1))
 
 
+;; Show Vertico in a floating child frame.
+(use-package vertico-posframe
+  :ensure t
+  :after vertico
+  :custom
+  (vertico-posframe-poshandler #'posframe-poshandler-frame-center)
+  ;; (vertico-posframe-width 100)
+  ;; (vertico-posframe-border-width 2)
+  ;; (vertico-posframe-parameters '((left-fringe . 8)
+                                 ;; (right-fringe . 8)))
+  :config
+  (vertico-posframe-mode 1)
+)
+
+
 ;; Flexible matching.
 (use-package orderless
   :ensure t
